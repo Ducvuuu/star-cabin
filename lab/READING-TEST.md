@@ -52,10 +52,21 @@ The shelf code is `lab/src/shelf.js` (the list, the library ids, cover colours s
 
 **The app had to expose its pull system** for this: the built bundle in this branch (`assets/index-LBiROHaO.js`) is patched to add `pull: () => D6` to `window.__room` (D6 is the minified `pull`). It changes nothing else, but a rebuild from `vr-home` would drop it. When this moves into `vr-home`, add `pull: () => pull` to `window.__room` in `web/src/main.js`, or better, build the reader there and call the pull system directly. Without it, shelf books just stay closed. The lab uses `pull.items` (each shelf book is an item with `batchIndex`, `state`, `pivot`, `home`), `pull.setActive`, `pull.place`, `pull.home`, `pull.item`, and hides and shows the closed book with `setVisibleAt` on the `Pull_Books` batched mesh.
 
-### Held book: fixed in space, and sharp
+### The book as a thing in the room
 
-- **Fixed in space.** Picking a book up (or opening a shelf book) places it once, in front of you on the level, 42 cm out and 17 cm below eye level, its pages facing your eyes. It then stays there while you move your head or walk (it used to follow your head, which the owner found worse). Turning a page while it's out of view (more than 60 degrees from where you look, or over a metre away) places it in front of you again. Desktop test: walking 0.4 m left it in place; walking 1.5 m and turning a page brought it back.
-- **Sharp while reading.** The cabin renders with the Quest's strongest fixed foveation (`renderer.xr.setFoveation(1)` in vr-home `main.js`), which draws the edges of the view at lower resolution, and the held book sits below the centre of the view, so its text could fall in the blurred zone ("the low-res filter"). While a book is held, foveation is set to 0 (full resolution everywhere) and restored when it's put down; three.js applies the change to the running session. It costs some GPU time while reading. The framebuffer scale (`?res=`, default 0.9) can't change during a session; `?res=1` is sharper still.
+Since 20 December 2026 the open book is an object in the cabin's pull system, handled like every other pullable thing:
+
+- **Take it:** aim at it, grip and pull back (VR), or **F** (desktop). It flies to your hand and goes wherever you take it, held upright by its bottom edge, its top leaning a little away. **E** or **H** on desktop brings it in front of you instead.
+- **Leave it:** let go (VR), or **Shift+F** (desktop), and it stays exactly there, still and open. The pull system makes floating things bob and turn; the open book keeps the pose it had when you let go. Take it again from anywhere.
+- **Put it away:** throw it (letting go at more than 1 m/s), or let go of it within 30 cm of where it lives, or **F** again on desktop (a throw), or **H**. The coffee-table book flies back to the table; a shelf book closes, the closed book reappears where it was and flies home to its shelf. The wrist panel's tidy-up sends it home too.
+- **Turn pages in VR:** a quick press (under 0.35 s) of the right grip turns forward, of the left grip back, while the book is out (floating, or held in the other hand). A press that grabs the book or lasts longer turns nothing. Both grips together change the text size. A pinch turns forward with hand tracking.
+- **Sharp while out:** whenever a book is out (anywhere but resting on the table), fixed foveation is off so it renders at full resolution (the cabin uses `setFoveation(1)`, which blurs the edges of the view); it's restored when the book is home. `?res=1` is sharper still.
+
+How: the coffee-table book is an invisible box registered with `pull.register` (id `reading-book`, zone `cabin`, a grip point and grip rotation, and an `onRelease` that decides between staying and going home); its pivot's frame is set to the book's own, lying open on the table at home. A shelf book open in your hands stays its own pull item (so you keep holding it); while open it gets the same grip, `onRelease` and snap-home, restored when it closes, and its batched instance is hidden. Each frame the drawn book copies its item's pose (or the frozen pose while floating), and its cover glows like other things when aimed at (`glowK`).
+
+Tested on desktop with the cabin's own keys, stepping its frames: F pulled the table book to the hand and it followed the view; Shift+F left it floating and it didn't move when looking away or walking; F then F threw it and it flew home in about 0.4 s; the same for *Meditations* from the shelf (opened in the hand, floated, thrown: closed and flew home, its settings restored). Simulated VR grips: quick right +1 spread, quick left -1, a long press nothing, grips with the book on the table nothing, both grips the next size. Not yet tried in the headset: how the grip rotation feels, and whether 1 m/s is the right throw.
+
+(Before this, rounds 1 to 4 had the held book ease after your head, and then for a day held it fixed in space where it was first placed.)
 
 ### Controls
 
@@ -80,7 +91,7 @@ A panel at the top right shows the book, where you are (chapter, pages *n–m of
 | Which text renderer? | Round 1 compared SDF text with a 2K canvas texture; round 2 uses SDF (troika-three-text) on both pages |
 | Can a real epub be read without converting it? | The browser unzips and parses the epub and the cabin lays it out itself |
 | How does the room's lighting treat paper? | Pages are lit live by the cabin's lights, with an optional minimum brightness and a clip-on book light |
-| How should it be held? | Round 1 to 4: lazy follow (the book eased after your head). Since 20 December 2026: fixed in space (see below) |
+| How should it be held? | Round 1 to 4: lazy follow (the book eased after your head). Now: a thing you take, leave anywhere and throw home (see below) |
 
 The page is 16 x 23 cm (a hardback), with Literata as the typeface (regular and italic), justified text at 1.42 line height, a gutter shadow near the spine and pages angled 7 degrees up from the spine.
 

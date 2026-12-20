@@ -557,7 +557,6 @@ async function main() {
 
   const turn = (dir) => {
     if (!pages.length) return;
-    if (state.held && outOfView()) needPlace = true; // turning a page while it's behind you brings it back
     const before = state.spread;
     state.spread += dir;
     render(parts);
@@ -574,20 +573,102 @@ async function main() {
     relayout(pos);
   };
 
-  const hold = (on) => {
-    if (!on && shelf) return closeShelf(); // a shelf book goes back to its shelf
-    state.held = on;
-    if (on) {
-      state.pickedAt = performance.now();
-      needPlace = true;
-    }
-    sharpReading(on);
-    updateHud();
+  // --- the book is a thing in the room, held and thrown like the cabin's other objects (its pull system,
+  // window.__room.pull). Grab it (grip and pull back in VR, F on desktop) and it comes to your hand and
+  // goes where you take it; let go and it stays there, still, open for reading; throw it, or let go of it
+  // near where it lives, and it flies home (a shelf book closes first). E or H on desktop brings it in
+  // front of you; H sends it home.
+  // The coffee-table book is an invisible pull object whose frame is the book's own; a shelf book open
+  // in your hands is that shelf book's own pull object, drawn as the open book. Things left floating
+  // bob and turn in the pull system, so the open book holds the pose it had when you let go.
+  const pull = () => R.pull?.() ?? null;
+  const tableBook = { source: TABLE_BOOK, name: TABLE_BOOK.title };
+  const TABLE_ID = 'reading-book';
+  const THROWN = 1.0; // m/s at letting go (the pull system's own threshold for a throw is 0.8)
+  const GRIP_ROT = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.35, 0, 0)); // upright, top leaning away
+  const GRIP_PT = new THREE.Vector3(0, -PAGE_H / 2 + 0.015, 0.01); // held by its bottom edge
+  let shelf = null; // { item, slug, saved }
+  let tableItem = null;
+  const heldSince = new Map();
+  const _v = new THREE.Vector3();
+  const frozen = { on: false, pos: new THREE.Vector3(), quat: new THREE.Quaternion() };
+  const shelfMesh = () => R.scene.getObjectByName('Pull_Books');
+  const current = () => (shelf ? shelf.item : tableItem);
+  const freeze = (it, pos = it.pivot.position, quat = it.pivot.quaternion) => {
+    frozen.on = true;
+    frozen.pos.copy(pos);
+    frozen.quat.copy(quat);
+    it.spin.set(0, 0, 0);
   };
 
-  // While you hold a book, the headset draws your whole view at full resolution: the cabin uses the
+  const putAway = () => {
+    if (shelf) return closeShelf();
+    if (tableItem && tableItem.state !== 'home') pull()?.home(TABLE_ID);
+  };
+
+  // letting go: thrown, or near home, it goes home; otherwise it stays where it is
+  const onRelease = (it, v) => {
+    if (v.length() > THROWN || it.pivot.position.distanceTo(it.home.pos) < 0.3) {
+      putAway();
+      return true;
+    }
+    it.state = 'floating';
+    it.anchor.copy(it.pivot.position);
+    freeze(it);
+    return true;
+  };
+
+  const registerTable = () => {
+    const p = pull();
+    if (!p) return null;
+    const proxy = new THREE.Mesh(new THREE.BoxGeometry(PAGE_W * 2 + 0.02, PAGE_H + 0.012, 0.03), new THREE.MeshBasicMaterial({ visible: false }));
+    proxy.name = 'ReadingLab_BookProxy';
+    proxy.position.copy(tablePos);
+    proxy.quaternion.copy(tableQuat);
+    R.scene.add(proxy);
+    proxy.updateMatrixWorld(true);
+    const it = p.register([proxy], { id: TABLE_ID, zone: R.zoneOfPoint?.(tablePos) ?? 'always', gripPoint: GRIP_PT, gripRotation: GRIP_ROT, onRelease });
+    if (!it) return null;
+    // make the pivot's frame the book's own: at home it lies open on the table
+    it.pivot.position.copy(tablePos);
+    it.pivot.quaternion.copy(tableQuat);
+    proxy.position.set(0, 0, 0);
+    proxy.quaternion.identity();
+    it.home.pos.copy(tablePos);
+    it.home.quat.copy(tableQuat);
+    it.pivot.updateMatrixWorld(true);
+    return it;
+  };
+
+  // in front of you, still, pages facing you (desktop E and H, and when a held shelf book opens on desktop)
+  const WORLD_UP = new THREE.Vector3(0, 1, 0);
+  const headPos = new THREE.Vector3();
+  const headQ = new THREE.Quaternion();
+  const fwd = new THREE.Vector3();
+  const look = new THREE.Matrix4();
+  const _q = new THREE.Quaternion();
+  const bringOut = () => {
+    const p = pull();
+    const it = current();
+    if (!p || !it) return;
+    const cam = R.renderer.xr.isPresenting ? R.renderer.xr.getCamera() : R.camera;
+    cam.updateMatrixWorld();
+    cam.matrixWorld.decompose(headPos, headQ, fwd);
+    fwd.set(0, 0, -1).applyQuaternion(headQ).setY(0);
+    if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1);
+    fwd.normalize();
+    _v.copy(headPos).addScaledVector(fwd, 0.42).addScaledVector(WORLD_UP, -0.17);
+    look.lookAt(headPos, _v, WORLD_UP);
+    _q.setFromRotationMatrix(look);
+    p.place(it.id, _v, _q);
+    freeze(it, _v, _q);
+  };
+
+  const hold = (on) => (on ? bringOut() : putAway());
+
+  // While a book is out, the headset draws your whole view at full resolution: the cabin uses the
   // Quest's strongest fixed foveation (renderer.xr.setFoveation(1)), which blurs the edges of the view,
-  // and a book held below eye level sits in that blur. three.js applies the change to the running session.
+  // where a book held low tends to sit. three.js applies the change to the running session.
   let foveationBefore = null;
   const sharpReading = (on) => {
     const xr = R.renderer.xr;
@@ -600,51 +681,41 @@ async function main() {
     }
   };
 
-  // --- shelf books: take one down (the pull gesture, or F on desktop) and bring it up to read, and it
-  // opens in your hands as this book; putting it down sends it back to its shelf.
-  // Needs the app's pull system on window.__room.pull (patched into this branch's build; see READING-TEST.md).
-  const pull = () => R.pull?.() ?? null;
-  const tableBook = { source: TABLE_BOOK, name: TABLE_BOOK.title };
-  let shelf = null; // { item, slug }
-  const heldSince = new Map();
-  const _v = new THREE.Vector3();
-
-  const shelfMesh = () => R.scene.getObjectByName('Pull_Books');
-
+  // --- shelf books: take one down and bring it up to read, and it opens in your hands
   const openShelf = async (item) => {
     const p = pull();
     const info = shelfBook(item.id) || { slug: item.id, title: item.id, author: '', color: '#5a1f1b' };
     if (shelf) closeShelf();
-    shelf = { item, slug: item.id };
-    // the closed book leaves the shelf system while it's open in your hands
-    p.setActive(item.id, false);
+    // the coffee-table book goes back to the table, quietly, and rests while this one is open
+    if (tableItem) {
+      p.setActive(TABLE_ID, false);
+      tableItem.pivot.position.copy(tableItem.home.pos);
+      tableItem.pivot.quaternion.copy(tableItem.home.quat);
+    }
+    // the shelf book stays in the pull system (you keep holding it), drawn as the open book
+    shelf = { item, slug: item.id, saved: { gripRotation: item.gripRotation, gripPoint: item.gripPoint, onRelease: item.onRelease, homeSnap: item.homeSnap } };
+    Object.assign(item, { gripRotation: GRIP_ROT.clone(), gripPoint: GRIP_PT.clone(), onRelease, homeSnap: true });
+    if (item.state === 'held' || item.state === 'flying') item.holdRel.copy(GRIP_ROT);
     shelfMesh()?.setVisibleAt?.(item.batchIndex, false);
-    // the open book starts where the closed one was, and eases up to the reading pose
-    group.position.copy(item.pivot.getWorldPosition(_v));
-    group.visible = true;
+    frozen.on = false;
     parts.coverMat.color.set(info.color);
     if (prop) prop.visible = true; // the room's own open book keeps the coffee table company
     state.fromShelf = info.title;
-    state.held = true;
-    state.pickedAt = performance.now();
-    needPlace = true;
-    sharpReading(true);
     await open({ ...info, library: info.library || null }, info.title);
   };
 
   const closeShelf = () => {
     const p = pull();
-    const { item, slug } = shelf;
+    const { item, slug, saved } = shelf;
     shelf = null;
     state.fromShelf = null;
-    // the closed book appears where the open one was and flies home to its shelf
+    Object.assign(item, saved);
+    // the closed book reappears where the open one was and flies home to its shelf
     shelfMesh()?.setVisibleAt?.(item.batchIndex, true);
-    p.place(slug, group.position, item.home.quat);
-    p.home(slug);
-    // and the reading book is back on the coffee table, with its own book
-    state.held = false;
-    sharpReading(false);
-    snap = true;
+    if (item.state !== 'home' && item.state !== 'homing') p.home(slug);
+    // and the coffee-table book is back, with its own book
+    if (tableItem) p.setActive(TABLE_ID, true);
+    frozen.on = false;
     parts.coverMat.color.copy(COVER);
     if (prop) prop.visible = false;
     if (tableBook.source) open(tableBook.source, tableBook.name);
@@ -659,7 +730,7 @@ async function main() {
     const cam = vr ? renderer.xr.getCamera() : R.camera;
     cam.getWorldPosition(headPos);
     for (const it of p.items) {
-      if (it.batchIndex === undefined || it.state !== 'held' || !it.active) {
+      if (it.batchIndex === undefined || it.state !== 'held' || !it.active || it === shelf?.item) {
         heldSince.delete(it);
         continue;
       }
@@ -677,32 +748,11 @@ async function main() {
     }
   };
 
-  // --- held pose: fixed in space. Picking the book up (or opening a shelf book) places it once in front
-  // of you, a little below eye level and facing you, and there it stays while you move your head or
-  // walk. Turning a page while it's out of view (behind you, or over a metre away) places it again.
-  let needPlace = false;
-  const _f = new THREE.Vector3();
-  const WORLD_UP = new THREE.Vector3(0, 1, 0);
-  const viewCam = () => (R.renderer.xr.isPresenting ? R.renderer.xr.getCamera() : R.camera);
-  const outOfView = () => {
-    const cam = viewCam();
-    cam.getWorldPosition(_v);
-    cam.getWorldDirection(_f);
-    const to = group.position.clone().sub(_v);
-    return to.length() > 1.0 || to.normalize().dot(_f) < Math.cos(THREE.MathUtils.degToRad(60));
-  };
-  const headPos = new THREE.Vector3();
-  const headQ = new THREE.Quaternion();
-  const fwd = new THREE.Vector3();
-  const up = new THREE.Vector3();
-  const targetPos = new THREE.Vector3();
-  const targetQuat = new THREE.Quaternion();
-  const look = new THREE.Matrix4();
   let last = performance.now();
-  let snap = false;
 
-  // --- VR controls while held: right grip next spread, left grip previous,
-  // both grips together change the text size, a long grip puts the book down.
+  // --- VR page turning: a quick press of the right grip turns forward, of the left grip back (with the
+  // book floating, or with the other hand while you hold it); both grips together change the text size.
+  // A press that grabs the book (pull back) or lasts longer than a moment turns nothing.
   const grips = { left: { down: false }, right: { down: false } };
   let pendingUse = 0;
   const pollGrips = (session, now) => {
@@ -713,23 +763,22 @@ async function main() {
       const pressed = !!src.gamepad.buttons[1]?.pressed;
       if (pressed && !g.down) {
         edge = true;
-        Object.assign(g, { down: true, t: now, valid: state.held && now - state.pickedAt > 200, chord: false, long: false });
+        Object.assign(g, { down: true, t: now, valid: state.held && now - state.pickedAt > 300, chord: false, before: current()?.state });
         const o = grips[src.handedness === 'left' ? 'right' : 'left'];
-        if (g.valid && o.down && o.valid && !o.long && now - o.t < 400) {
+        if (g.valid && o.down && o.valid && now - o.t < 400) {
           g.chord = o.chord = true;
           setSize(state.size + 1);
         }
-      } else if (pressed && g.down && g.valid && !g.chord && !g.long && now - g.t > 800) {
-        g.long = true;
-        hold(false);
       } else if (!pressed && g.down) {
         g.down = false;
-        if (g.valid && !g.chord && !g.long && state.held) turn(src.handedness === 'left' ? -1 : 1);
+        const quick = now - g.t < 350;
+        if (g.valid && quick && !g.chord && state.held && current()?.state === g.before) turn(src.handedness === 'left' ? -1 : 1);
       }
     }
     if (edge) pendingUse = 0;
   };
 
+  const GLOW = new THREE.Color(1.0, 0.72, 0.42);
   const hookGeo = new THREE.BufferGeometry();
   hookGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
   const hook = new THREE.Mesh(hookGeo, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false }));
@@ -737,44 +786,52 @@ async function main() {
   hook.onBeforeRender = (renderer) => {
     const now = performance.now();
     if (now - last < 2) return;
-    const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
+    if (!tableItem && pull()) tableItem = registerTable();
     const session = renderer.xr.isPresenting ? renderer.xr.getSession() : null;
     if (session) pollGrips(session, now);
     watchShelf(renderer, now);
+    // a shelf book sent home by something else (the wrist panel's tidy up) closes
+    if (shelf && (shelf.item.state === 'homing' || shelf.item.state === 'home')) closeShelf();
     // a use that no grip explains came from a hand-tracking pinch: turn the page
     if (pendingUse && now - pendingUse > 120) {
       pendingUse = 0;
       if (state.held) turn(1);
     }
-    if (state.held) {
-      if (needPlace) {
-        needPlace = false;
-        const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : R.camera;
-        cam.matrixWorld.decompose(headPos, headQ, fwd);
-        // in front of you on the level (looking down at the floor doesn't put it on the floor)
-        fwd.set(0, 0, -1).applyQuaternion(headQ).setY(0);
-        if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1).applyQuaternion(headQ).projectOnPlane(WORLD_UP);
-        fwd.normalize();
-        targetPos.copy(headPos).addScaledVector(fwd, 0.42).addScaledVector(WORLD_UP, -0.17);
-        look.lookAt(headPos, targetPos, WORLD_UP); // the pages face your eyes
-        targetQuat.setFromRotationMatrix(look);
+    // where the book is: wherever its pull object is (held, flying, going home), or where you left it
+    const it = current();
+    if (it) {
+      if (it.state === 'floating') {
+        if (!frozen.on) freeze(it);
+        group.position.copy(frozen.pos);
+        group.quaternion.copy(frozen.quat);
+      } else {
+        frozen.on = false;
+        group.position.copy(it.pivot.position);
+        group.quaternion.copy(it.pivot.quaternion);
       }
-    } else {
-      targetPos.copy(tablePos);
-      targetQuat.copy(tableQuat);
+      // the same soft glow as the other things when you aim at it
+      parts.coverMat.emissive.copy(GLOW).multiplyScalar((it.glowK || 0) * 0.6);
     }
-    const k = snap ? 1 : 1 - Math.exp(-dt * (state.held ? 5 : 8));
-    snap = false;
-    group.position.lerp(targetPos, k);
-    group.quaternion.slerp(targetQuat, k);
+    // out: anywhere but resting on the table
+    const out = !!shelf || (!!tableItem && tableItem.state !== 'home');
+    if (out !== state.held) {
+      state.held = out;
+      if (out) state.pickedAt = now;
+      sharpReading(out);
+      updateHud();
+    }
   };
   R.scene.add(hook);
 
-  // The app's own "use" (E on desktop, grip or pinch in VR) on the book.
+  // The app's own "use" (E on desktop, pinch in VR) on the book: on the table it comes to you (desktop);
+  // out, it turns the page. VR grips are handled by pollGrips.
   R.ACTIONS.readingLab = () => {
-    if (!state.held) return hold(true);
-    if (R.renderer.xr.isPresenting) pendingUse = performance.now(); // grips are handled by pollGrips
+    if (R.renderer.xr.isPresenting) {
+      if (state.held) pendingUse = performance.now();
+      return;
+    }
+    if (!state.held) bringOut();
     else turn(1);
   };
   R.usables.push({ obj: group, action: 'readingLab' });
@@ -784,7 +841,7 @@ async function main() {
     if (e.repeat && !/Arrow|Page/.test(e.key)) return;
     if (e.target?.tagName === 'INPUT') return;
     if (e.key === '1' || e.key === '2' || e.key === '3') setSize(Number(e.key) - 1);
-    else if (e.key === 'h' || e.key === 'H') hold(!state.held);
+    else if (e.key === 'h' || e.key === 'H') hold(!state.held); // H: in front of you, or home
     else if (e.key === 'b' || e.key === 'B') {
       state.bookLight = !state.bookLight;
       applyLight(parts);
@@ -855,9 +912,9 @@ async function main() {
       render(parts);
       savePlace();
     },
-    hold: (on) => {
-      hold(on);
-      snap = true;
+    hold,
+    get item() {
+      return current();
     },
     setLight: ({ floor = state.floor, bookLight = state.bookLight } = {}) => {
       state.floor = floor;

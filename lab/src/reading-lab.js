@@ -377,27 +377,19 @@ function loadPlace() {
 function updateHud() {
   const hud = document.getElementById('reading-lab-state');
   if (!hud) return;
-  const size = SIZES[state.size];
   const lines = [];
-  if (book) {
-    lines.push(`${book.title}${book.author ? ', ' + book.author : ''}${state.fromShelf ? ' (from the shelf)' : ''}`);
+  if (book && !book.placeholder) {
+    let where = '';
     if (pages.length) {
       const p = pages[state.spread * 2];
       const q = pages[state.spread * 2 + 1];
-      const name = (i) => book.sections[i].heading || 'Untitled section';
-      const where = q && q.s !== p.s ? `${name(p.s)} / ${name(q.s)}` : name(p.s);
-      const last = Math.min(pages.length, state.spread * 2 + 2);
-      lines.push(`${where}, pages ${state.spread * 2 + 1}–${last} of ${pages.length}`);
+      const sec = q && q.s !== p.s && q.first ? book.sections[q.s] : book.sections[p.s];
+      where = `: ${sec.heading || 'untitled section'}, page ${state.spread * 2 + 1} of ${pages.length}`;
     }
+    lines.push(`${book.title}${where}`);
   }
   if (state.status) lines.push(state.status);
-  if (state.saveNote && book && !book.placeholder) lines.push(state.saveNote);
-  lines.push(
-    `Book: ${state.held ? 'in your hands' : 'on the coffee table'}`,
-    `Text size: ${size.label} (${size.pt} pt)`,
-    `Minimum paper brightness: ${state.floor ? 'on' : 'off'}`,
-    `Book light: ${state.bookLight ? 'on' : 'off'}`,
-  );
+  else if (state.saveNote && book && !book.placeholder) lines.push(state.saveNote);
   hud.textContent = lines.join('\n');
 }
 
@@ -465,7 +457,7 @@ async function main() {
         currentCfi: sec.spineHref || '',
         cabin: place,
       }, opts);
-      state.saveNote = `Progress saved to your library at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      state.saveNote = `Place saved at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     } catch (e) {
       console.warn('Reading test: progress not saved to the library', e);
       state.saveNote = 'Progress saved on this device only (the library could not be reached)';
@@ -789,7 +781,7 @@ async function main() {
   }));
   onLibraryChange((u) => {
     if (signButton) signButton.hidden = !!u;
-    if (signNote) signNote.textContent = u ? `Signed in as ${u.email}. Your books and your place in them come from your library.` : 'Your books are in your library: sign in to read them.';
+    if (signNote) signNote.textContent = u ? `Books from your library (${u.email})` : 'Your books open once you sign in.';
     // reopen what you're reading now that the library can (or can't) be read
     const entry = book?.entry;
     if (entry && (book.placeholder === 'signed-out' ? !!u : !u && entry.library)) open(entry, entry.title);

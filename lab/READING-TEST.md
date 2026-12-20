@@ -11,7 +11,9 @@ Built on top of the deployed build (`vr-home f57050f`).
 
 ## How to try it
 
-Open `reading.html` instead of `index.html` (same site, same assets). The normal cabin is unchanged.
+Since 20 December 2026 the reader is part of the main cabin: `index.html` loads `lab/reading-lab.js` after the app, and the cabin's own panel (top left) has a Books paragraph, the **Sign in to read** button and a line showing the book, your place and when it was last saved. `reading.html` only redirects to the main page (keeping any query, such as `?epub=`), so old links work. The test panel of rounds 1 to 4 (top right) is gone; its desktop extras still work by key (**P** paper brightness, **B** book light, **O** open an epub file).
+
+A rebuild of the site from `vr-home` replaces `index.html` and the app bundle, which would drop both the reader's script tag and the pull patch: carry them over, or better, build the reader into `vr-home`.
 
 - The open book is on the coffee table by the green sofa. It replaces the room's own `Open_Book` prop.
 - It reads *Pride and Prejudice* from your library once you sign in (**Sign in to read** in the Reading test panel; the sign-in is shared with the memory book's). Signed out, every book opens on a page asking you to sign in. It opens at Chapter I, or where you left off on any device.

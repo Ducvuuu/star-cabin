@@ -182,7 +182,17 @@ Seven books were added to the library for the cabin on 20 December 2026, the way
 - Opening a book takes the newest of three places: this device's, the cabin's on the record (another device), and the website's (`currentCfi` when `lastRead` is newer than the cabin's save; the cabin goes to the start of that chapter, since it can't follow a CFI inside one). Merely opening a book saves nothing to the record, so it never replaces the website's exact place with a chapter start.
 - The parser keeps each section's spine href, idref and spine index for this (`sectionOfCfi` on a parsed book maps a CFI or href to a section).
 
-Tested signed out: every book opens on its sign-in page, shelf books with no library book say so. **Not yet tested signed in** (it needs your Google sign-in in the browser): fetching from the library, autosave and picking up a place from the website.
+**Where each epub is.** The file's path is taken from the record's `fileUrl`, not assumed: older uploads (*Hyperion*, *A Memory Called Empire*, *A Desolation Called Peace*) sit at `library/books/<id>.epub`, newer ones at `library/<uid>/books/<id>.epub`. Note that the deployed Storage rules only limit `library/<uid>/...` to its owner; the older `library/books/...` files fall under the catch-all rule, readable by any signed-in user of the project.
+
+Tested (20 December 2026, desktop browser at `localhost:5500`):
+
+- Signed out: every book opens on its sign-in page; shelf books with no library book say they aren't in the cabin yet.
+- Signing in while the page was open reopened the coffee-table book from the library (801 pages; 6 s to download and parse the first time, 0.3 s from the cache after a reload).
+- Autosave: four page turns, and 2.5 s later the record held `status: reading`, `currentChapter: Chapter II`, `currentCfi: text/chapter-2.xhtml`, a new `lastRead` and `cabin: { s: 3, c: 644, size: 1 }`; the panel showed the time it saved.
+- A newer website place (written to the record as the website's reader does, `epubcfi(/6/24[chapter-10.xhtml]!...)`) reopened the cabin at the start of Chapter X; turning a page there saved the cabin's place again.
+- *Hyperion*, read on the website to 21 %, opened in the cabin at Chapter 2, 21 % in.
+- All four copyrighted shelf books and the new ones open from the library. The first open of a large one took 8 to 23 s (download, parse and layout), a second open about 1 s.
+- The test progress on *Pride and Prejudice* was reset to unread afterwards; no other record was written to.
 
 ## Rebuilding
 
@@ -209,7 +219,7 @@ The library's *Pride and Prejudice* and the six shelf epubs were made from Stand
 ## Next steps
 
 1. **Headset check.** Open `reading.html` on the headset and compare the sizes and the lighting at night, golden hour and day. Try `?res=1.2`. Check the grip controls and whether page turning with the grips feels natural.
-2. **Signed-in check.** Sign in at `localhost:5500/reading.html` and check fetching from the library, autosave (the record's `cabin`, `percentage`, `currentChapter`, `lastRead`) and reopening at a place set on the website.
+2. **First open speed.** A large epub takes up to 20 s to open the first time. Show progress, and fetch the books mapped to the shelf in the background after sign-in so they're cached before you reach for them.
 3. **Page turning.** A curling page driven by hand or controller, with a paper sound. Pre-typeset the next chapter so crossing chapters doesn't flash.
 4. **Typesetting.** Widow and orphan control, chapters opening on a right-hand page, a real block indent for letters and verse (a second `Text` per quoted run), drop caps, hyphenation.
 5. **Comfort.** Snap the book onto surfaces when put down. When lying on a bed, the book settles above your chest. Consider a larger held page, since the type is large.

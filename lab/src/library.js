@@ -1,7 +1,7 @@
 // Your books, from the Personal_Web library (Firebase project personal-web-journal).
 //
-// The epubs live in Firebase Storage at library/<uid>/books/<id>.epub, and each has a record at
-// users/<uid>/library/<id> in Firestore. Both are readable only by you, signed in with Google; nothing
+// The epubs live in Firebase Storage (at the path in each record's fileUrl: library/<uid>/books/<id>.epub,
+// or library/books/<id>.epub for older uploads), and each has a record at users/<uid>/library/<id> in Firestore. Both are readable only by you, signed in with Google; nothing
 // about the books is in this public site except which library record each book in the cabin uses
 // (the ids in shelf.js, chosen by hand: the cabin never adds books from the library by itself).
 //
@@ -65,6 +65,20 @@ async function authed(url, init = {}) {
   return r;
 }
 
+// Where the record's epub is in Storage, from its fileUrl: older uploads sit at library/books/<id>.epub,
+// newer ones at library/<uid>/books/<id>.epub.
+async function epubPath(id) {
+  try {
+    const r = await authed(`${DOCS}/${docName(id)}?mask.fieldPaths=fileUrl`, { firestore: true });
+    const url = (await r.json()).fields?.fileUrl?.stringValue || '';
+    const m = /\/o\/([^?]+)/.exec(url);
+    if (m) return decodeURIComponent(m[1]);
+  } catch (e) {
+    console.warn('Reading test: no fileUrl on the library record', id, e);
+  }
+  return `library/${user?.uid}/books/${id}.epub`;
+}
+
 // The epub of library record `id`, as an ArrayBuffer (from the cache when it's there).
 export async function libraryEpub(id) {
   const key = `https://books.star-cabin/${id}`;
@@ -72,7 +86,7 @@ export async function libraryEpub(id) {
     const hit = await (await caches.open(CACHE)).match(key);
     if (hit && user) return hit.arrayBuffer();
   } catch {}
-  const path = `library/${user?.uid}/books/${id}.epub`;
+  const path = await epubPath(id);
   const r = await authed(`https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/${encodeURIComponent(path)}?alt=media`);
   const buf = await r.arrayBuffer();
   try {

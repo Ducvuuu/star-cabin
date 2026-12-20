@@ -557,6 +557,7 @@ async function main() {
 
   const turn = (dir) => {
     if (!pages.length) return;
+    if (state.held && outOfView()) needPlace = true; // turning a page while it's behind you brings it back
     const before = state.spread;
     state.spread += dir;
     render(parts);
@@ -576,8 +577,27 @@ async function main() {
   const hold = (on) => {
     if (!on && shelf) return closeShelf(); // a shelf book goes back to its shelf
     state.held = on;
-    if (on) state.pickedAt = performance.now();
+    if (on) {
+      state.pickedAt = performance.now();
+      needPlace = true;
+    }
+    sharpReading(on);
     updateHud();
+  };
+
+  // While you hold a book, the headset draws your whole view at full resolution: the cabin uses the
+  // Quest's strongest fixed foveation (renderer.xr.setFoveation(1)), which blurs the edges of the view,
+  // and a book held below eye level sits in that blur. three.js applies the change to the running session.
+  let foveationBefore = null;
+  const sharpReading = (on) => {
+    const xr = R.renderer.xr;
+    if (on && foveationBefore === null) {
+      foveationBefore = xr.getFoveation?.() ?? 1;
+      xr.setFoveation(0);
+    } else if (!on && foveationBefore !== null) {
+      xr.setFoveation(foveationBefore);
+      foveationBefore = null;
+    }
   };
 
   // --- shelf books: take one down (the pull gesture, or F on desktop) and bring it up to read, and it
@@ -607,6 +627,8 @@ async function main() {
     state.fromShelf = info.title;
     state.held = true;
     state.pickedAt = performance.now();
+    needPlace = true;
+    sharpReading(true);
     await open({ ...info, library: info.library || null }, info.title);
   };
 
@@ -621,6 +643,7 @@ async function main() {
     p.home(slug);
     // and the reading book is back on the coffee table, with its own book
     state.held = false;
+    sharpReading(false);
     snap = true;
     parts.coverMat.color.copy(COVER);
     if (prop) prop.visible = false;
@@ -654,7 +677,20 @@ async function main() {
     }
   };
 
-  // --- held pose: follows the head lazily so small head movements don't shake the text
+  // --- held pose: fixed in space. Picking the book up (or opening a shelf book) places it once in front
+  // of you, a little below eye level and facing you, and there it stays while you move your head or
+  // walk. Turning a page while it's out of view (behind you, or over a metre away) places it again.
+  let needPlace = false;
+  const _f = new THREE.Vector3();
+  const WORLD_UP = new THREE.Vector3(0, 1, 0);
+  const viewCam = () => (R.renderer.xr.isPresenting ? R.renderer.xr.getCamera() : R.camera);
+  const outOfView = () => {
+    const cam = viewCam();
+    cam.getWorldPosition(_v);
+    cam.getWorldDirection(_f);
+    const to = group.position.clone().sub(_v);
+    return to.length() > 1.0 || to.normalize().dot(_f) < Math.cos(THREE.MathUtils.degToRad(60));
+  };
   const headPos = new THREE.Vector3();
   const headQ = new THREE.Quaternion();
   const fwd = new THREE.Vector3();
@@ -712,13 +748,18 @@ async function main() {
       if (state.held) turn(1);
     }
     if (state.held) {
-      const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : R.camera;
-      cam.matrixWorld.decompose(headPos, headQ, fwd);
-      fwd.set(0, 0, -1).applyQuaternion(headQ);
-      up.set(0, 1, 0).applyQuaternion(headQ);
-      targetPos.copy(headPos).addScaledVector(fwd, 0.4).addScaledVector(up, -0.13);
-      look.lookAt(headPos, targetPos, up);
-      targetQuat.setFromRotationMatrix(look);
+      if (needPlace) {
+        needPlace = false;
+        const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : R.camera;
+        cam.matrixWorld.decompose(headPos, headQ, fwd);
+        // in front of you on the level (looking down at the floor doesn't put it on the floor)
+        fwd.set(0, 0, -1).applyQuaternion(headQ).setY(0);
+        if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, -1).applyQuaternion(headQ).projectOnPlane(WORLD_UP);
+        fwd.normalize();
+        targetPos.copy(headPos).addScaledVector(fwd, 0.42).addScaledVector(WORLD_UP, -0.17);
+        look.lookAt(headPos, targetPos, WORLD_UP); // the pages face your eyes
+        targetQuat.setFromRotationMatrix(look);
+      }
     } else {
       targetPos.copy(tablePos);
       targetQuat.copy(tableQuat);

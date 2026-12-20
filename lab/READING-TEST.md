@@ -52,6 +52,11 @@ The shelf code is `lab/src/shelf.js` (the list, the library ids, cover colours s
 
 **The app had to expose its pull system** for this: the built bundle in this branch (`assets/index-LBiROHaO.js`) is patched to add `pull: () => D6` to `window.__room` (D6 is the minified `pull`). It changes nothing else, but a rebuild from `vr-home` would drop it. When this moves into `vr-home`, add `pull: () => pull` to `window.__room` in `web/src/main.js`, or better, build the reader there and call the pull system directly. Without it, shelf books just stay closed. The lab uses `pull.items` (each shelf book is an item with `batchIndex`, `state`, `pivot`, `home`), `pull.setActive`, `pull.place`, `pull.home`, `pull.item`, and hides and shows the closed book with `setVisibleAt` on the `Pull_Books` batched mesh.
 
+### Held book: fixed in space, and sharp
+
+- **Fixed in space.** Picking a book up (or opening a shelf book) places it once, in front of you on the level, 42 cm out and 17 cm below eye level, its pages facing your eyes. It then stays there while you move your head or walk (it used to follow your head, which the owner found worse). Turning a page while it's out of view (more than 60 degrees from where you look, or over a metre away) places it in front of you again. Desktop test: walking 0.4 m left it in place; walking 1.5 m and turning a page brought it back.
+- **Sharp while reading.** The cabin renders with the Quest's strongest fixed foveation (`renderer.xr.setFoveation(1)` in vr-home `main.js`), which draws the edges of the view at lower resolution, and the held book sits below the centre of the view, so its text could fall in the blurred zone ("the low-res filter"). While a book is held, foveation is set to 0 (full resolution everywhere) and restored when it's put down; three.js applies the change to the running session. It costs some GPU time while reading. The framebuffer scale (`?res=`, default 0.9) can't change during a session; `?res=1` is sharper still.
+
 ### Controls
 
 | | Desktop | VR (controllers) | VR (hands) |
@@ -75,7 +80,7 @@ A panel at the top right shows the book, where you are (chapter, pages *n–m of
 | Which text renderer? | Round 1 compared SDF text with a 2K canvas texture; round 2 uses SDF (troika-three-text) on both pages |
 | Can a real epub be read without converting it? | The browser unzips and parses the epub and the cabin lays it out itself |
 | How does the room's lighting treat paper? | Pages are lit live by the cabin's lights, with an optional minimum brightness and a clip-on book light |
-| How should it be held? | Lazy follow: the book eases toward its target so small head movements don't shake the text |
+| How should it be held? | Round 1 to 4: lazy follow (the book eased after your head). Since 20 December 2026: fixed in space (see below) |
 
 The page is 16 x 23 cm (a hardback), with Literata as the typeface (regular and italic), justified text at 1.42 line height, a gutter shadow near the spine and pages angled 7 degrees up from the spine.
 

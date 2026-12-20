@@ -1,13 +1,15 @@
 {
   "name": "star-cabin-reading-lab",
   "version": "1.0.0",
-  "description": "Reading test for Star Cabin: an open book on the coffee table with SDF and canvas text pages.",
+  "description": "Reading test for Star Cabin: an open book on the coffee table that reads a real epub with SDF text.",
   "scripts": {
-    "build": "esbuild src/reading-lab.js --bundle --format=esm --minify --target=es2022 --outfile=reading-lab.js && cp node_modules/@fontsource/literata/files/literata-latin-400-normal.woff literata-400.woff"
+    "build": "esbuild src/reading-lab.js --bundle --format=esm --minify --target=es2022 --outfile=reading-lab.js && cp node_modules/@fontsource/literata/files/literata-latin-400-normal.woff literata-400.woff && cp node_modules/@fontsource/literata/files/literata-latin-400-italic.woff literata-400-italic.woff"
   },
   "dependencies": {
     "@fontsource/literata": "^5.3.1",
     "esbuild": "^0.28.2",
+    "firebase": "^12.19.0",
+    "jszip": "^3.10.2",
     "three": "^0.186.0",
     "troika-three-text": "^0.54.0"
   },

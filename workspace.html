@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- The workspace on its own, without the house: share your screens on the PC first, then enter VR. The same room as behind the spellbook (docs/workspace.md). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Workspace, Star Cabin</title>
+<style>body{background:#3a1c10;margin:0;font:15px/1.4 system-ui,sans-serif;overflow:hidden}canvas{display:block}#bar{color:#fff6e4;background:#3a1c10;border-radius:6px;flex-wrap:wrap;align-items:center;gap:10px;max-width:46vw;padding:8px 12px;display:flex;position:fixed;bottom:14px;left:16px}#bar a{color:#ffd9a0}button,select{font:inherit;color:#3a1c10;cursor:pointer;background:#f3d8ae;border:0;border-radius:4px;padding:5px 10px}button:disabled{color:#4a3022;cursor:default;background:#c9b494}</style>
+  <script type="module" crossorigin src="./assets/workspace-DPqBMVBc.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/three.core-B8G4mwue.js">
+  <link rel="modulepreload" crossorigin href="./assets/BufferGeometryUtils-8YRdEx01.js">
+  <link rel="modulepreload" crossorigin href="./assets/GLTFLoader-CF8V7ohw.js">
+  <link rel="modulepreload" crossorigin href="./assets/XRControllerModelFactory-CIZTbycz.js">
+  <link rel="modulepreload" crossorigin href="./assets/latin-400-ralQ_vSH.js">
+  <link rel="modulepreload" crossorigin href="./assets/brush-CjpWtX8m.js">
+  <link rel="modulepreload" crossorigin href="./assets/workspace-CC7lwpqp.js">
+  <link rel="stylesheet" crossorigin href="./assets/latin-400-DRchU_7V.css">
+</head>
+<body>
+<div id="bar">
+  <button id="vr" disabled>Opening the room…</button>
+  <button id="sit" hidden>Sit down (C)</button>
+  <label id="moments" hidden>Moment <select id="moment"><option value="">Pick one</option></select></label>
+  <a href="./">To the house</a>
+  <span id="note" role="status"></span>
+</div>
+</body>
+</html>

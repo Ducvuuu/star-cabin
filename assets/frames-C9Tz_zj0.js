@@ -1,0 +1,1 @@
+var e=new Map,t=0;function n(n){return e.set(++t,n),t}var r=t=>void e.delete(t);function i(t){if(!e.size)return;let n=e;e=new Map;for(let[e,r]of n){n.delete(e);try{r(t)}catch(e){console.error(e)}}}export{n,i as r,r as t};
